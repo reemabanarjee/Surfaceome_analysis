@@ -47,3 +47,70 @@ proteins <- proteins %>%
 ok <- !is.na(proteins$Pvalue)
 proteins$qvalues <- NA_real_
 proteins$qvalues[ok] <- qvalue(proteins$Pvalue[ok])$qvalues
+
+# ---- Save --------------------------------------------------------------------
+write.csv(proteins, file.path(output_dir, "IMR90Surfaceome_protein_stats.csv"),
+          row.names = FALSE)
+
+------------------------------------------------------------------------------
+# Volcano plots
+
+library(ggplot2)
+library(ggrepel)
+
+colors <- c(down = "darkblue", ns = "grey", up = "firebrick")
+
+fc_up     <- 1.5    # fold-change threshold for "up"
+fc_down   <- 0.66   # fold-change threshold for "down"
+p_cutoff  <- 0.05   # p-value threshold
+
+# ---- Load and classify -------------------------------------------------------
+candidates <- read.csv(input_file, check.names = FALSE) %>%
+  mutate(gene_type = case_when(
+    Foldchange >= fc_up   & Pvalue < p_cutoff ~ "up",
+    Foldchange <= fc_down & Pvalue < p_cutoff ~ "down",
+    TRUE                                      ~ "ns"
+  ))
+
+ggplot(data = candidates, aes(x = `log2Foldchange`,
+                                 y = -log10(Pvalue), fill = gene_type)) + 
+  geom_point(shape = 21, size = 3, color = "white") +
+  labs(x = "log2(IRIS/Proliferating)") +
+  theme_minimal() +
+  theme(panel.grid = element_blank()) +
+  theme(axis.line = element_line(color = "black", linewidth = 1, linetype = "solid"),
+        axis.text.x = element_text(color = "black", size = 20),
+        axis.text.y = element_text(color = "black", size = 20),
+        axis.title.x = element_text(color = "black", size = 24, face = "bold"),
+        axis.title.y = element_text(color = "black", size = 24, face = "bold")) +
+  scale_y_continuous(limits = c(1,5)) +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  geom_vline(xintercept = c(log2(0.66), log2(1.5)), linetype = "dashed") +
+  scale_fill_manual(values = cols) +
+  geom_label_repel(data = sig_down_genes, 
+                   aes(label = PG.Genes),
+                   color = "darkblue",
+                   fill = "white",
+                   fontface = 2.5,
+                   force = 1,
+                   nudge_y = 0.25) +
+  geom_label_repel(data = sig_up_genes, 
+                   aes(label = PG.Genes),
+                   color = "firebrick",
+                   fill = "white",
+                   fontface = 2.5,
+                   force = 1,
+                   nudge_y = 0.25,
+                   nudge_x = 0.2)
+
+
+
+
+
+
+
+
+
+
+
