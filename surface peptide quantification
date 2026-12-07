@@ -1,0 +1,49 @@
+library(readxl)
+library(dplyr)
+library(stringr)
+
+Bioconductor: BiocManager::install("qvalue")
+library(qvalue)
+
+# ---- Load data ---------------------------------------------------------------
+peptides <- read_excel(input_file, sheet = sheet_name)
+
+mod_pattern   <- "Deamidation"   # modification to keep (matched in EG.PrecursorId)
+motif_pattern <- "N.[STC]"       # N-X-S/T/C sequon (matched in PEP.StrippedSequence)
+
+# ---- Filter peptides ---------------------------------------------------------
+# Keep deamidated precursors that contain an N-X-[S/T/C] motif
+deamidated <- peptides %>%
+  filter(str_detect(EG.PrecursorId, mod_pattern))
+
+sequon <- deamidated %>%
+  mutate(motif = str_extract(PEP.StrippedSequence, motif_pattern)) %>%
+  filter(!is.na(motif))
+
+  # ---- Aggregate to protein (gene) level ---------------------------------------
+proteins <- sequon %>%
+  group_by(PG.Genes) %>%
+  summarise(across(all_of(c(con_cols, sns_cols)), ~ sum(.x, na.rm = TRUE)),
+            .groups = "drop")
+
+# ---- Statistics --------------------------------------------------------------
+proteins <- proteins %>%
+  rowwise() %>%
+  mutate(
+    Con    = sum(c_across(all_of(con_cols))),
+    Sns    = sum(c_across(all_of(sns_cols))),
+    Pvalue = tryCatch(
+      t.test(c_across(all_of(con_cols)), c_across(all_of(sns_cols)))$p.value,
+      error = function(e) NA_real_)   # e.g. constant values in both groups
+  ) %>%
+  ungroup() %>%
+  mutate(
+    Foldchange     = Sns / Con,
+    log2Foldchange = log2(Foldchange),
+    adjPvalue      = p.adjust(Pvalue, method = "BH")
+  )
+
+# q-values are estimated from the raw p-values
+ok <- !is.na(proteins$Pvalue)
+proteins$qvalues <- NA_real_
+proteins$qvalues[ok] <- qvalue(proteins$Pvalue[ok])$qvalues
